@@ -18,29 +18,27 @@ Works with **Antigravity**, **Claude Code**, **Cursor**, **Codex**, and any agen
 
 ## Available Skills
 
-### `frontend-p2p-multiplayer`
+### `frontend-p2p-multiplayer` (v2.0)
 
 A **strictly networking-focused, game-agnostic P2P netcode skill** for ANY fast-paced real-time browser game (action, arcade, racing, shooters, fighters, sports, real-time duels). It handles only what is required to make real-time multiplayer reliably work—leaving gameplay mechanics, physics rules, and UI completely up to your game.
 
 **Key Capabilities:**
-- **Zero Overseas Dependencies**: No `unpkg.com`, `0.peerjs.com`, or Google-only STUN servers. Bundles a lightweight native MQTT 3.1.1 over WSS client (`MiniMqttClient`) connecting to `wss://broker-cn.emqx.io:8084/mqtt` (with fallback to `wss://broker.emqx.io:8084/mqtt`).
+- **Zero Overseas Dependencies**: No `unpkg.com`, `0.peerjs.com`, or Google-only STUN servers. Bundles a hardened native MQTT 3.1.1 over WSS client (`MiniMqttClient`) connecting to `wss://broker-cn.emqx.io:8084/mqtt` (with fallback to `wss://broker.emqx.io:8084/mqtt`), complete with `SUBACK` synchronization, `UNSUBSCRIBE` cleanup, `PINGRESP` dead-link detection, varint/buffer safety, and true exponential-backoff auto-reconnect.
 - **Hardened Dual-Transport Engine (`DualTransportNetworkManager`)**:
-  - **WebRTC Unordered UDP First**: Negotiates `{ ordered: false, maxRetransmits: 0 }` DataChannel via domestic + Anycast STUN servers (`stun.qq.com`, `stun.miwifi.com`, `stun.chat.bilibili.com`, `stun.douyucdn.cn`, `stun.cloudflare.com`).
-  - **2.2s NAT-4 Auto-Relay & Hot-Upgrade**: Automatically falls back to the already-open domestic WSS relay (`30Hz` steady-state + event bypass) if Symmetric NAT blocks UDP hole-punching, and seamlessly hot-upgrades to `p2p` (`60Hz`) if ICE succeeds later.
-  - **300ms Room Collision Probe**: Checks public broker topics before claiming a 6-digit room code so two rooms never collide.
-  - **Transport-Switch RTT Reset**: Resets `smoothedRtt` and fires rapid double probe pings (`0ms` & `150ms`) on `relay <-> p2p` switches to prevent sudden extrapolation teleports.
-  - **Mobile Background Reconnect Grace**: Pauses as `reconnecting` at `7.5s` silence with a `25s` recovery grace window so mobile app switches or incoming calls don't kill the match.
+  - **WebRTC Unordered UDP First**: Negotiates `{ ordered: false, maxRetransmits: 0 }` DataChannel via 3 fast domestic + Anycast STUN servers (`stun.qq.com`, `stun.miwifi.com`, `stun.cloudflare.com`), with `offer` retransmission on duplicate `join`, `rtcGen` candidate fencing, and `pc.restartIce()` + `2.5s` automatic fallback when ICE enters `disconnected` (mobile Wi-Fi ↔ 5G roaming).
+  - **2.2s NAT-4 Auto-Relay & Backpressure Protection**: Falls back to domestic WSS relay (`30Hz` + critical bypass) if Symmetric NAT blocks UDP, hot-upgrades seamlessly back to `p2p` (`60Hz`) if ICE succeeds later, and drops stale non-critical snapshots when `bufferedAmount` exceeds limits to prevent bufferbloat.
+  - **App & Version Isolation + Collision Probe**: Scopes topics by `APP_ID` + `PROTO_VER`, probes 6-digit codes for `300ms` before opening, and unsubscribes cleanly after probing to eliminate host self-echo.
+  - **Mobile Lifecycle & Zero-Leak Cleanup**: `visibilitychange` peer pause/resume awareness, `25s` real reconnect recovery window, transport-switch RTT reset + rapid double probe, FIFO burst deduplication (`seenBursts`), `sanitizeFiniteVec()` NaN/Infinity guard, and full timer/listener cleanup.
+  - **Built-in Synthetic Network Conditioner (`sim`)**: Simulate RTT, jitter, packet drop/reorder, and NAT-4 (`blockWebRtc: true`) directly in localhost testing and Node headless runs.
 - **Three Selectable Game-Agnostic Authority Models**:
   - **Host-Authoritative + Client Prediction**: For shared-space / simultaneous collision games (shooters, brawlers, racers, tag).
-  - **Dynamic Ownership Handoff (`owner` + `epoch`)**: For separable spatial zones or passable dynamic objects—`0ms` local interaction latency with hysteresis + Claim-on-Interact tie-breaking.
+  - **Dynamic Ownership Handoff (`owner` + `epoch`)**: For separable spatial zones or passable dynamic objects—`0ms` local interaction latency with hysteresis, Claim-on-Interact tie-breaking, speed sanity clamp, and `300ms` triple-drop deadlock retry.
   - **Input-Sync / Rollback**: For deterministic 2-player frame-accurate simulations (fighters, arcade frames).
 - **Motion Continuity & High-Refresh Polish**:
-  - **Exact `rxTime` Phase Compensation + Render Interpolation**: Stamps `rxTime = performance.now()` on packet arrival (`read()` / `onmessage`) and interpolates `accumulator / FIXED_DT` for smooth `90 / 120 / 144Hz` rendering.
-  - **No Coast-Braking**: Half-RTT handoff catch-up + bounded `0.85×–1.15×` gentle speed scaling instead of braking or hard-pinning presentation.
-  - **No Boundary "Invisible Wall"**: Visual-only cross-boundary pre-simulation or `~50ms` proportional time-scale dilation across authority boundaries.
-  - **Velocity-Carrying Remote Actors & Contact Clipping**: Transmits `[x, y, vx, vy]` with a `20–35ms` micro-buffer and geometric contact clipping instead of hard smoothing cutoffs.
-  - **Synchronized Match Start & UDP Drop Safety**: `ready` handshake + brief countdown before live physics; `seq` monotonic guard, full-header self-healing snapshots, and 3-packet burst (`0 / 70 / 140ms`) for critical state transitions.
-  - **Motion Continuity Regression Harness (`tests/`)**: Enforces budgets on `overlap`, `reverseUnits`, `maxConsecutiveStallFrames`, `boundaryDwellMs`, and `maxSingleFrameJump`.
+  - **Exact `rxTime` Phase Compensation + Render Interpolation**: Stamps `rxTime = performance.now()` on packet arrival and interpolates `accumulator / FIXED_DT` (with step-cap backlog clamping) for smooth `90 / 120 / 144Hz` rendering.
+  - **No Coast-Braking / No Boundary "Invisible Wall"**: Half-RTT catch-up + bounded `0.85×–1.15×` gentle speed scaling, and visual-only cross-boundary pre-simulation or `~50ms` proportional time-scale dilation.
+  - **Velocity-Carrying Remote Actors & Bounds-Clamped Contact Clipping**: Transmits `[nx, ny, nvx, nvy]` with a `20–35ms` micro-buffer and geometric contact clipping instead of hard smoothing cutoffs.
+  - **Motion Continuity Regression Harness (`tests/`)**: Enforces `overlap`, `reverseUnits`, `maxConsecutiveStallFrames`, per-crossing `maxBoundaryDwellMs`, and refresh-rate-accurate single-frame jump budgets across `60Hz / 120Hz / 144Hz`.
 
 ## Repository Structure
 
